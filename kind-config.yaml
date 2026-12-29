@@ -1,0 +1,37 @@
+# One control-plane and one worker. Create it with `make start` from the repo root,
+# because relative extraMounts paths resolve against the current directory.
+# Port mappings and mounts are fixed at creation. To change them, run
+# `make delete` and then `make start`.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: demo-nvidia-dynamo
+nodes:
+- role: control-plane
+  # Default node image of kind v0.32.0.
+  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  # 127.0.0.1 keeps the ports off the LAN, since Argo CD runs with anonymous admin.
+  extraPortMappings:
+  - containerPort: 30001    # Argo CD
+    hostPort: 9001
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30002    # Dynamo frontend
+    hostPort: 9002
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  - containerPort: 30009    # Grafana
+    hostPort: 9009
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+  # Spare port for future workloads.
+  - containerPort: 30010
+    hostPort: 9010
+    listenAddress: "127.0.0.1"
+    protocol: TCP
+- role: worker
+  image: kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+  extraMounts:
+  # The in-cluster git server (argo/gitserver.yaml) clones this mount for Argo CD.
+  - hostPath: .
+    containerPath: /repo
+    readOnly: true

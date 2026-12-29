@@ -1,0 +1,29 @@
+# Kubernetes event log for Grafana: Alloy collects events, and Loki stores them.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+- loki.yaml
+- event-collector.yaml
+configMapGenerator:
+- name: loki-config
+  files:
+  - config.yaml=loki-config.yaml
+- name: event-collector-config
+  files:
+  - config.alloy
+# Grafana's sidecars load ConfigMaps that have these labels.
+- name: loki-datasource
+  files:
+  - loki-datasource.yaml
+  options:
+    disableNameSuffixHash: true
+    labels:
+      grafana_datasource: "1"
+- name: cluster-overview-dashboard
+  files:
+  - cluster-overview.json
+  options:
+    disableNameSuffixHash: true
+    labels:
+      grafana_dashboard: "1"

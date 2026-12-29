@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # ESLint and Next.js load the TypeScript 6 compiler API through this alias.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Container images in the Kubernetes manifests. The Dynamo image in dynamo/mocker is
+  # left out because its version must match the dynamo-platform chart in argo/apps.
+  - package-ecosystem: docker
+    directories:
+      - /argo
+      - /monitoring
+    schedule:
+      interval: weekly
+    groups:
+      cluster-images:
+        patterns: ["*"]

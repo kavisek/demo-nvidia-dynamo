@@ -1,0 +1,32 @@
+# Dynamo frontend with a simulated, CPU-only worker. API: http://localhost:9002
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dynamo-mocker
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: http://argocd-gitserver.argocd.svc.cluster.local/repo.git
+    targetRevision: HEAD
+    path: dynamo/mocker
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dynamo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    # The dynamo-platform operator installs the CRD, so it can be missing at first.
+    - SkipDryRunOnMissingResource=true
+    # Retry until the operator's CRDs and webhooks are ready.
+    retry:
+      limit: 20
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m

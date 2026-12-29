@@ -1,0 +1,15 @@
+# Exposes the Dynamo frontend at http://localhost:9002 (nodePort 30002 in kind-config.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: mocker-agg-nodeport
+spec:
+  type: NodePort
+  selector:
+    nvidia.com/dynamo-graph-deployment-name: mocker-agg
+    nvidia.com/dynamo-component-type: frontend
+  ports:
+  - name: http
+    port: 8000
+    targetPort: 8000
+    nodePort: 30002

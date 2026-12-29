@@ -1,0 +1,65 @@
+# Argo CD on the kind cluster. Included after Makefile.kind.
+# Argo CD deploys every Application in argo/apps from the repo's committed state.
+
+ARGOCD_VERSION ?= v3.4.4
+ARGOCD_INSTALL := https://raw.githubusercontent.com/argoproj/argo-cd/$(ARGOCD_VERSION)/manifests/install.yaml
+ARGO_PASSWORD  ?= argo
+ARGO           := kubectl --context $(KCTX) -n argocd
+ARGO_REPO_URL  := http://argocd-gitserver.argocd.svc.cluster.local/repo.git
+
+.PHONY: argo_start argo_status argo_deploy argo_refresh
+
+argo_start: kind_start
+	kubectl --context $(KCTX) create namespace argocd --dry-run=client -o yaml | kubectl --context $(KCTX) apply -f -
+	@# Server-side apply: the CRDs are too big for client-side apply's annotation.
+	$(ARGO) apply --server-side --force-conflicts -f $(ARGOCD_INSTALL)
+	$(ARGO) apply -f argo/argocd-server-nodeport.yaml
+	$(ARGO) apply -f argo/gitserver.yaml
+	@# Local dev only: plain HTTP UI, anonymous admin, and an argo admin account.
+	@# The server reads this setting only at startup, so restart it if the value changed.
+	@OUT=$$($(ARGO) patch configmap argocd-cmd-params-cm --type merge -p '{"data":{"server.insecure":"true"}}') || exit 1; \
+	  echo "$$OUT"; \
+	  case "$$OUT" in *"no change"*) ;; *) $(ARGO) rollout restart deploy argocd-server ;; esac
+	$(ARGO) patch configmap argocd-cm --type merge -p '{"data":{"accounts.argo":"apiKey,login","users.anonymous.enabled":"true"}}'
+	$(ARGO) patch configmap argocd-rbac-cm --type merge -p '{"data":{"policy.default":"role:admin","policy.csv":"g, argo, role:admin"}}'
+	@# Set the password once. To change it, recreate the cluster.
+	@if [ -z "$$($(ARGO) get secret argocd-secret -o jsonpath='{.data.accounts\.argo\.password}')" ]; then \
+	  HASH=$$(docker run --rm httpd:2.4-alpine htpasswd -bnBC 10 "" $(ARGO_PASSWORD) | tr -d ':\n\r'); \
+	  test -n "$$HASH" || { echo "Could not hash the Argo CD password."; exit 1; }; \
+	  $(ARGO) patch secret argocd-secret --type merge \
+	    -p "{\"stringData\":{\"admin.password\":\"$$HASH\",\"accounts.argo.password\":\"$$HASH\"}}"; \
+	fi
+	@# Bootstrap only once the git server answers, or root sits Unknown for ~3 min.
+	$(ARGO) rollout status deploy argocd-gitserver --timeout=300s
+	$(ARGO) rollout status deploy argocd-repo-server --timeout=300s
+	$(ARGO) rollout status statefulset argocd-application-controller --timeout=300s
+	$(ARGO) rollout status deploy argocd-server --timeout=300s
+	$(ARGO) apply -f argo/root-app.yaml
+	@# Connections can stall just after pods start, so require 5 good responses in a row.
+	@echo "Waiting for the Argo CD UI..."
+	@ok=0; for i in $$(seq 1 60); do \
+	  if curl -sf --max-time 3 -o /dev/null http://localhost:9001; then ok=$$((ok+1)); else ok=0; fi; \
+	  [ $$ok -ge 5 ] && exit 0; sleep 1; \
+	done; echo "The Argo CD UI is not responding on port 9001."; exit 1
+	$(MAKE) argo_deploy
+
+argo_status:
+	$(ARGO) get applications
+
+# Commit first. Updates the git server in place, because replacing its pod makes the
+# Service refuse connections briefly and the sync fail.
+argo_deploy:
+	@# After a resume, the git server container reinstalls git before it can update.
+	@for i in $$(seq 1 60); do \
+	  $(ARGO) exec deploy/argocd-gitserver -c httpd -- sh -c 'command -v git' >/dev/null 2>&1 && exit 0; sleep 2; \
+	done; echo "The in-cluster git server is not ready."; exit 1
+	$(ARGO) exec deploy/argocd-gitserver -c httpd -- sh /conf/update.sh
+	$(MAKE) argo_refresh
+
+# Makes Argo CD re-read the git server now instead of on its ~3 min poll.
+argo_refresh:
+	@# The Service can refuse connections briefly after the git server pod starts.
+	@for i in $$(seq 1 30); do \
+	  $(ARGO) exec deploy/argocd-repo-server -- timeout 5 git ls-remote $(ARGO_REPO_URL) HEAD >/dev/null 2>&1 && exit 0; sleep 1; \
+	done; echo "Argo CD cannot reach the in-cluster git server."; exit 1
+	$(ARGO) annotate applications --all argocd.argoproj.io/refresh=hard --overwrite

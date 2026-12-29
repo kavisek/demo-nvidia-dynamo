@@ -1,0 +1,39 @@
+# LeaderWorkerSet (LWS), an alternative to Grove for multi-node workloads.
+# Enable volcano.yaml first, because LWS uses it for gang scheduling.
+# Disabled: Argo CD lists this application but doesn't install it. To install it,
+# set automated.enabled to true, commit the change, and run `make deploy`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lws
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: oci://registry.k8s.io/lws/charts/lws
+    targetRevision: 0.10.0
+    path: .
+    helm:
+      releaseName: lws
+      valuesObject:
+        gangSchedulingManagement:
+          schedulerProvider: volcano
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lws-system
+  syncPolicy:
+    automated:
+      enabled: false
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m

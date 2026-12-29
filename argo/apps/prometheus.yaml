@@ -1,0 +1,57 @@
+# Prometheus, Alertmanager, and Grafana from the kube-prometheus-stack chart.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prometheus
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 96.11.2
+    helm:
+      releaseName: prometheus
+      valuesObject:
+        prometheus:
+          prometheusSpec:
+            # Discover the PodMonitors and Probes of every namespace, such as Dynamo's.
+            podMonitorSelectorNilUsesHelmValues: false
+            podMonitorNamespaceSelector: {}
+            probeNamespaceSelector: {}
+        # kind binds these components to localhost on the node, so Prometheus can't reach
+        # them and would report them as down.
+        kubeControllerManager:
+          enabled: false
+        kubeEtcd:
+          enabled: false
+        kubeProxy:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        grafana:
+          # Local dev only. Without a fixed value, the chart generates a new password
+          # each time Argo CD renders it, which restarts Grafana.
+          adminPassword: admin
+          # http://localhost:9009
+          service:
+            type: NodePort
+            nodePort: 30009
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m

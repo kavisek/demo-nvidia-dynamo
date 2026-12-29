@@ -1,0 +1,65 @@
+# Dynamo platform from NVIDIA's Helm chart, with its bundled Grove and KAI Scheduler.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dynamo-platform
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://helm.ngc.nvidia.com/nvidia/ai-dynamo
+    chart: dynamo-platform
+    targetRevision: 1.8.0
+    helm:
+      releaseName: dynamo-platform
+      # Each component installs its own CRDs. If Argo CD managed them too, self-heal
+      # would revert the webhook namespace that Grove sets on its CRD.
+      skipCrds: true
+      valuesObject:
+        global:
+          grove:
+            install: true
+          kai-scheduler:
+            install: true
+        kai-scheduler:
+          scheduler:
+            args:
+              # Never evict stale gangs, because Grove terminates them itself.
+              default-staleness-grace-period: "-1s"
+          # GitOps mode: Argo CD tracks the KAI configuration instead of a hook Job.
+          kaiConfigDeployer:
+            enabled: false
+          kaiConfig:
+            render: true
+        grove:
+          # The operator creates this Secret. An empty one from the chart would
+          # overwrite its certificates on every sync.
+          webhookServerSecret:
+            enabled: false
+        # Use the Prometheus install from prometheus.yaml.
+        dynamo-operator:
+          dynamo:
+            metrics:
+              prometheusEndpoint: http://prometheus-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+              podMonitors:
+                enabled: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dynamo-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    - SkipDryRunOnMissingResource=true
+    # Retry until KAI and the Prometheus CRDs are ready.
+    retry:
+      limit: 20
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m

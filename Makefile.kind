@@ -1,0 +1,34 @@
+# kind cluster lifecycle. Included by the repo Makefile, which sets CLUSTER.
+
+KCTX  := kind-$(CLUSTER)
+NODES := $(CLUSTER)-control-plane $(CLUSTER)-worker
+
+.PHONY: kind_start kind_stop kind_delete kind_status
+
+# Creates the cluster, or resumes it if `make stop` stopped it.
+kind_start:
+	@docker info >/dev/null 2>&1 || { echo "Docker is not running."; exit 1; }
+	@if kind get clusters 2>/dev/null | grep -qx $(CLUSTER); then \
+	  docker start $(NODES); \
+	else \
+	  kind create cluster --name $(CLUSTER) --config kind-config.yaml; \
+	fi
+	@echo "Waiting for the Kubernetes API server..."
+	@for i in $$(seq 1 60); do \
+	  kubectl --context $(KCTX) get --raw /readyz >/dev/null 2>&1 && exit 0; sleep 2; \
+	done; echo "The API server is not ready after 2 minutes."; exit 1
+	kubectl --context $(KCTX) wait --for=condition=Ready nodes --all --timeout=180s
+
+kind_stop:
+	@if kind get clusters 2>/dev/null | grep -qx $(CLUSTER); then \
+	  docker stop $(NODES); \
+	else \
+	  echo "Cluster $(CLUSTER) does not exist."; \
+	fi
+
+kind_delete:
+	kind delete cluster --name $(CLUSTER)
+
+kind_status:
+	kubectl --context $(KCTX) get nodes -o wide
+	kubectl --context $(KCTX) get pods -A

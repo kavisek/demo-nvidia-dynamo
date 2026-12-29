@@ -1,0 +1,35 @@
+# Volcano, a batch scheduler that provides gang scheduling for LeaderWorkerSet.
+# Disabled: Argo CD lists this application but doesn't install it. To install it,
+# set automated.enabled to true, commit the change, and run `make deploy`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: volcano
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://volcano-sh.github.io/helm-charts
+    chart: volcano
+    targetRevision: 1.16.1
+    helm:
+      releaseName: volcano
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: volcano-system
+  syncPolicy:
+    automated:
+      enabled: false
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m
